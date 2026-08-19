@@ -1,0 +1,1780 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GAMEFINITY - POS & Gestão Local</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brandBlue: '#0099FF',
+                        brandPink: '#E6007E'
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Ícones Lucide -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Biblioteca para Geração de QR Code -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- JsBarcode para gerar códigos de barras -->
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+
+    <style>
+        /* Estilos de Impressão */
+        @media print {
+            body * {
+                visibility: hidden !important;
+            }
+            
+            /* Impressão das Etiquetas */
+            body.imprimindo-etiquetas #seccao-impressao-etiquetas, 
+            body.imprimindo-etiquetas #seccao-impressao-etiquetas * {
+                visibility: visible !important;
+            }
+            body.imprimindo-etiquetas #seccao-impressao-etiquetas {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+            }
+
+            /* Impressão de Talão de Venda */
+            body.imprimindo-talao #modal-fatura, 
+            body.imprimindo-talao #conteudo-talao-impressao, 
+            body.imprimindo-talao #conteudo-talao-impressao * {
+                visibility: visible !important;
+            }
+            body.imprimindo-talao #modal-fatura {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                height: auto;
+                background: white !important;
+                display: flex !important;
+                justify-content: center;
+                align-items: start;
+                padding: 0;
+                margin: 0;
+            }
+            body.imprimindo-talao #conteudo-talao-impressao {
+                box-shadow: none !important;
+                border: none !important;
+                width: 100% !important;
+                max-width: 80mm !important;
+                padding: 5px !important;
+            }
+
+            /* Impressão do Histórico de Vendas */
+            body.imprimindo-historico #aba-vendas,
+            body.imprimindo-historico #aba-vendas * {
+                visibility: visible !important;
+            }
+            body.imprimindo-historico #aba-vendas {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                background: white !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+
+            .no-print {
+                display: none !important;
+            }
+            .etiqueta-prateleira {
+                page-break-inside: avoid;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 font-sans text-gray-800 h-screen flex flex-col select-none overflow-hidden">
+
+    <!-- HEADER DE NAVEGAÇÃO -->
+    <header class="bg-white border-b border-gray-200 px-6 py-2 flex justify-between items-center shadow-sm">
+        <div class="flex items-center space-x-3">
+            <h1 class="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-brandBlue to-brandPink tracking-wider">
+                GAMEFINITY
+            </h1>
+            <span class="text-xs bg-gray-100 text-gray-600 font-bold px-2 py-1 rounded-md border">POS Local v3.6</span>
+        </div>
+
+        <nav class="flex space-x-6 text-sm font-semibold text-gray-600">
+            <button onclick="mudarAba('pos')" id="tab-pos" class="text-brandBlue border-b-2 border-brandBlue pb-1 transition">Ponto de Venda</button>
+            <button onclick="mudarAba('produtos')" id="tab-produtos" class="hover:text-brandBlue pb-1 transition">Produtos</button>
+            <button onclick="mudarAba('etiquetas')" id="tab-etiquetas" class="hover:text-brandBlue pb-1 transition flex items-center gap-1">
+                <i data-lucide="tag" class="w-4 h-4 text-brandPink"></i>
+                <span>Etiquetas</span>
+            </button>
+            <button onclick="mudarAba('inventario')" id="tab-inventario" class="hover:text-brandBlue pb-1 transition flex items-center gap-1">
+                <span>Inventário</span>
+                <span id="badge-alerta-stock" class="hidden bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">!</span>
+            </button>
+            <button onclick="mudarAba('clientes')" id="tab-clientes" class="hover:text-brandBlue pb-1 transition">Clientes</button>
+            <button onclick="mudarAba('operadores')" id="tab-operadores" class="hover:text-brandBlue pb-1 transition">Operadores</button>
+            <button onclick="mudarAba('vendas')" id="tab-vendas" class="hover:text-brandBlue pb-1 transition">Histórico</button>
+            <button onclick="mudarAba('fecho')" id="tab-fecho" class="hover:text-brandBlue pb-1 transition">Fecho de Caixa</button>
+        </nav>
+
+        <div class="flex items-center space-x-4 text-xs text-gray-500">
+            <div class="text-right flex items-center space-x-2">
+                <span class="font-bold text-gray-700">Operador:</span>
+                <select id="select-operador" onchange="renderRelatoriosFecho()" class="bg-gray-100 border border-gray-300 rounded px-2 py-1 text-xs font-bold text-gray-800 focus:outline-none focus:border-brandBlue">
+                </select>
+            </div>
+            <div class="w-3 h-3 bg-emerald-500 rounded-full" title="Sistema Offline / Local Ativo"></div>
+        </div>
+    </header>
+
+    <!-- ÁREA PRINCIPAL -->
+    <main class="flex-1 flex overflow-hidden">
+
+        <!-- ABA 1: PONTO DE VENDA (POS) -->
+        <div id="aba-pos" class="flex-1 flex w-full">
+            <section class="flex-1 p-4 flex flex-col justify-between bg-gray-50 overflow-hidden">
+                <div class="bg-white p-3 rounded-lg shadow-sm border mb-3 flex justify-between items-center gap-4">
+                    <div class="flex-1">
+                        <label class="text-[10px] uppercase font-bold text-gray-400 block mb-1">Tipo de Documento</label>
+                        <select id="select-tipo-doc" onchange="gerarNumeroDocumento()" class="w-full bg-gray-50 border border-gray-300 rounded px-2 py-1 text-xs font-bold text-gray-800 focus:outline-none focus:border-brandBlue">
+                            <option value="Talão de Venda">Talão de Venda</option>
+                            <option value="Fatura Recibo">Fatura Recibo</option>
+                            <option value="Fatura Pro Forma">Fatura Pro Forma</option>
+                            <option value="Fatura de Crédito">Fatura de Crédito (Nota de Crédito)</option>
+                        </select>
+                    </div>
+
+                    <div class="flex-1">
+                        <label class="text-[10px] uppercase font-bold text-gray-400 block mb-1">Nº do Documento</label>
+                        <input type="text" id="input-num-doc" class="w-full bg-gray-50 border border-gray-300 rounded px-2 py-1 text-xs font-mono font-bold text-gray-700 focus:outline-none focus:border-brandBlue">
+                    </div>
+
+                    <div class="flex-1">
+                        <label class="text-[10px] uppercase font-bold text-gray-400 block mb-1">Cliente</label>
+                        <select id="select-cliente" class="w-full bg-gray-50 border border-gray-300 rounded px-2 py-1 text-xs font-bold text-brandBlue focus:outline-none focus:border-brandBlue">
+                        </select>
+                    </div>
+                </div>
+
+                <div class="bg-white p-3 rounded-lg shadow-sm border mb-3">
+                    <div class="relative">
+                        <i data-lucide="search" class="w-4 h-4 text-gray-400 absolute left-3 top-2.5"></i>
+                        <input type="text" id="input-pesquisa-artigo" oninput="filtrarArtigosCatalogo()" placeholder="Pesquisar artigo por Nome ou Código (ex: PS5, Comando)..." 
+                               class="w-full pl-9 pr-4 py-2 bg-gray-50 border border-gray-300 rounded-lg text-xs font-bold text-gray-800 focus:outline-none focus:border-brandBlue">
+                    </div>
+                    <div id="catalogo-produtos-pos" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 mt-2 max-h-36 overflow-y-auto p-1 bg-gray-50 rounded border">
+                    </div>
+                </div>
+
+                <div class="flex-1 bg-white rounded-lg shadow-sm border overflow-y-auto">
+                    <table class="w-full text-left text-sm">
+                        <thead class="bg-gray-100 border-b text-gray-600 text-xs uppercase sticky top-0">
+                            <tr>
+                                <th class="p-3">Cód</th>
+                                <th class="p-3">Artigo</th>
+                                <th class="p-3 text-center">IVA</th>
+                                <th class="p-3 text-center">Qtd</th>
+                                <th class="p-3 text-right">Preço Un.</th>
+                                <th class="p-3 text-right">Total</th>
+                                <th class="p-3 text-center">Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody id="carrinho-body" class="divide-y text-gray-700">
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="mt-3 bg-white p-3 rounded-lg border flex justify-between text-xs text-gray-500">
+                    <span>Total de Itens: <strong id="qtd-itens">0</strong></span>
+                    <span>IVA Incluído: <strong id="valor-iva">0 CVE</strong></span>
+                </div>
+            </section>
+
+            <section class="w-96 bg-white p-4 flex flex-col justify-between border-l border-gray-200">
+                <div>
+                    <div class="bg-gradient-to-r from-brandBlue to-brandPink p-4 rounded-xl text-white shadow-md mb-4 text-right">
+                        <span class="text-xs uppercase tracking-widest opacity-80 block">TOTAL A PAGAR</span>
+                        <div class="text-3xl font-extrabold font-mono"><span id="display-total">0</span> <span class="text-lg">CVE</span></div>
+                    </div>
+
+                    <form id="form-pesquisa" class="mb-4">
+                        <label class="text-[10px] uppercase font-bold text-gray-400 block mb-1">Adicionar por Código / Leitor</label>
+                        <input type="text" id="input-codigo" placeholder="Código exato + ENTER..." 
+                               class="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-xs font-mono font-bold focus:outline-none focus:border-brandBlue">
+                    </form>
+
+                    <div class="mb-4 flex items-center space-x-2">
+                        <input type="number" id="input-pago" placeholder="Valor Entregue (CVE)..." 
+                               class="flex-1 bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brandBlue">
+                        <span class="text-xs font-bold text-gray-500">Troco: <span id="display-troco" class="text-emerald-600">0 CVE</span></span>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2">
+                        <button type="button" onclick="pressKey('7')" class="bg-gray-100 hover:bg-gray-200 p-3 rounded-lg font-bold text-lg">7</button>
+                        <button type="button" onclick="pressKey('8')" class="bg-gray-100 hover:bg-gray-200 p-3 rounded-lg font-bold text-lg">8</button>
+                        <button type="button" onclick="pressKey('9')" class="bg-gray-100 hover:bg-gray-200 p-3 rounded-lg font-bold text-lg">9</button>
+                        <button type="button" onclick="pressKey('4')" class="bg-gray-100 hover:bg-gray-200 p-3 rounded-lg font-bold text-lg">4</button>
+                        <button type="button" onclick="pressKey('5')" class="bg-gray-100 hover:bg-gray-200 p-3 rounded-lg font-bold text-lg">5</button>
+                        <button type="button" onclick="pressKey('6')" class="bg-gray-100 hover:bg-gray-200 p-3 rounded-lg font-bold text-lg">6</button>
+                        <button type="button" onclick="pressKey('1')" class="bg-gray-100 hover:bg-gray-200 p-3 rounded-lg font-bold text-lg">1</button>
+                        <button type="button" onclick="pressKey('2')" class="bg-gray-100 hover:bg-gray-200 p-3 rounded-lg font-bold text-lg">2</button>
+                        <button type="button" onclick="pressKey('3')" class="bg-gray-100 hover:bg-gray-200 p-3 rounded-lg font-bold text-lg">3</button>
+                        <button type="button" onclick="pressKey('0')" class="bg-gray-100 hover:bg-gray-200 p-3 rounded-lg font-bold text-lg">0</button>
+                        <button type="button" onclick="pressKey('.')" class="bg-gray-100 hover:bg-gray-200 p-3 rounded-lg font-bold text-lg">.</button>
+                        <button type="button" onclick="clearInput()" class="bg-red-50 text-red-600 hover:bg-red-100 p-3 rounded-lg font-bold text-sm">ESC</button>
+                    </div>
+                </div>
+
+                <div class="mt-4">
+                    <button type="button" id="btn-abrir-confirmacao" onclick="abrirModalConfirmacao()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-4 rounded-xl shadow transition flex items-center justify-center space-x-2">
+                        <i data-lucide="check-circle"></i>
+                        <span>EMITIR E FINALIZAR</span>
+                    </button>
+                </div>
+            </section>
+        </div>
+
+        <!-- ABA 2: CADASTRO E IMPORTAÇÃO DE PRODUTOS -->
+        <div id="aba-produtos" class="hidden flex-1 p-6 bg-gray-50 overflow-y-auto w-full">
+            <div class="max-w-4xl mx-auto space-y-6">
+
+                <!-- MÓDULO DE IMPORTAÇÃO DE FICHEIROS -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-brandBlue/30">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-lg font-bold text-gray-800 flex items-center space-x-2">
+                            <i data-lucide="file-up" class="text-brandBlue"></i>
+                            <span>Importar Produtos de Outro Sistema (CSV / JSON)</span>
+                        </h2>
+                        <button type="button" onclick="descarregarModeloCSV()" class="text-xs font-bold text-brandBlue hover:underline flex items-center gap-1">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            <span>Baixar Modelo CSV</span>
+                        </button>
+                    </div>
+                    <p class="text-xs text-gray-500 mb-4">Selecione um ficheiro <strong>.csv</strong> ou <strong>.json</strong> contendo as colunas: <code class="bg-gray-100 px-1 py-0.5 rounded font-mono text-gray-700">codigo, nome, precoCusto, precoVenda, stock, temIva</code></p>
+
+                    <div class="flex flex-col sm:flex-row items-center gap-3">
+                        <input type="file" id="input-ficheiro-importar" accept=".csv, .json, .txt" class="block w-full text-xs text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-brandBlue hover:file:bg-blue-100 border border-gray-200 rounded-lg p-1 cursor-pointer">
+                        <button type="button" onclick="processarImportacaoFicheiro()" class="w-full sm:w-auto bg-brandBlue hover:bg-blue-600 text-white text-xs font-bold px-6 py-2.5 rounded-lg transition shadow flex items-center justify-center gap-2">
+                            <i data-lucide="upload" class="w-4 h-4"></i>
+                            <span>Importar Ficheiro</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- FORMULÁRIO MANUAL COM PRECIFICAÇÃO, IVA E EDICAO -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border">
+                    <h2 class="text-lg font-bold text-gray-800 mb-4 flex items-center space-x-2">
+                        <i data-lucide="plus-circle" class="text-brandBlue"></i>
+                        <span id="titulo-form-produto">Cadastrar Novo Produto e Precificação</span>
+                    </h2>
+                    <form id="form-cadastrar" class="space-y-4">
+                        <!-- Campo oculto para guardar o ID em edicao -->
+                        <input type="hidden" id="cad-id" value="">
+
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div class="md:col-span-2">
+                                <label class="block text-xs font-bold text-gray-600 mb-1">Nome do Artigo</label>
+                                <input type="text" id="cad-nome" required placeholder="Ex: Comando DualSense White" class="w-full border rounded-lg p-2.5 text-sm">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-gray-600 mb-1">Código do Produto</label>
+                                <input type="text" id="cad-codigo" required placeholder="Ex: GF-PS5-03" class="w-full border rounded-lg p-2.5 text-sm font-mono uppercase">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 bg-gray-50 p-4 rounded-xl border border-gray-200">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-700 mb-1">Incidência de IVA</label>
+                                <select id="cad-iva" onchange="calcularPrecoPorMargem()" class="w-full border rounded-lg p-2 text-sm font-semibold bg-white">
+                                    <option value="true">Com IVA (15%)</option>
+                                    <option value="false">Isento de IVA (0%)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-gray-700 mb-1">Preço Custo (CVE)</label>
+                                <input type="number" id="cad-preco-custo" step="0.01" min="0" required placeholder="0.00" oninput="calcularPrecoPorMargem()" class="w-full border rounded-lg p-2 text-sm bg-white font-medium">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-gray-700 mb-1">Margem Lucro (%)</label>
+                                <input type="number" id="cad-margem" step="0.01" min="0" placeholder="Ex: 30" oninput="calcularPrecoPorMargem()" class="w-full border rounded-lg p-2 text-sm bg-white font-medium">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-gray-700 mb-1">Preço Venda Final (CVE)</label>
+                                <input type="number" id="cad-preco" step="0.01" min="0" required placeholder="0.00" oninput="calcularPrecoPorVenda()" class="w-full border rounded-lg p-2 text-sm font-bold text-brandBlue bg-white">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-600 mb-1">Lucro Estimado p/ Unidade (CVE)</label>
+                                <input type="text" id="cad-lucro" readonly placeholder="0.00 CVE" class="w-full border rounded-lg p-2.5 text-sm font-bold text-emerald-600 bg-gray-100 cursor-not-allowed">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-gray-600 mb-1">Stock Inicial</label>
+                                <input type="number" id="cad-stock" min="0" required placeholder="Ex: 10" class="w-full border rounded-lg p-2.5 text-sm font-semibold">
+                            </div>
+                        </div>
+
+                        <div class="flex gap-2">
+                            <button type="submit" id="btn-salvar-produto" class="flex-1 bg-brandBlue hover:bg-blue-600 text-white font-bold py-3 rounded-lg transition shadow flex items-center justify-center gap-2">
+                                <i data-lucide="save" class="w-4 h-4"></i>
+                                <span id="btn-salvar-texto">Guardar Produto</span>
+                            </button>
+                            <button type="button" id="btn-cancelar-edicao" onclick="limparFormularioProduto()" class="hidden bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-3 px-6 rounded-lg transition">
+                                Cancelar
+                            </button>
+                        </div>
+                    </form>
+
+                    <div class="flex justify-between items-center mt-8 mb-2">
+                        <h3 class="text-sm font-bold text-gray-700">Produtos Cadastrados (<span id="total-produtos-count">0</span>)</h3>
+                        <button type="button" onclick="if(confirm('Tem certeza que deseja apagar TODOS os produtos?')){produtos=[];salvarDados();renderTabelaProdutos();}" class="text-xs font-bold text-red-500 hover:underline">Limpar Todos os Produtos</button>
+                    </div>
+                    <div class="border rounded-lg overflow-hidden max-h-80 overflow-y-auto">
+                        <table class="w-full text-left text-xs">
+                            <thead class="bg-gray-100 border-b sticky top-0">
+                                <tr>
+                                    <th class="p-3">Cód</th>
+                                    <th class="p-3">Nome</th>
+                                    <th class="p-3">Imposto</th>
+                                    <th class="p-3 text-right">P. Compra (Custo)</th>
+                                    <th class="p-3 text-right">P. Venda</th>
+                                    <th class="p-3 text-center">Stock</th>
+                                    <th class="p-3 text-center">Ações</th>
+                                </tr>
+                            </thead>
+                            <tbody id="lista-produtos-body" class="divide-y"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ABA ETIQUETAS DE PRATELEIRA -->
+        <div id="aba-etiquetas" class="hidden flex-1 p-6 bg-gray-50 overflow-y-auto w-full">
+            <div class="max-w-5xl mx-auto space-y-6">
+                <div class="bg-white p-6 rounded-xl shadow-sm border flex flex-wrap justify-between items-center gap-4 no-print">
+                    <div>
+                        <h2 class="text-lg font-bold text-gray-800 flex items-center space-x-2">
+                            <i data-lucide="tag" class="text-brandPink"></i>
+                            <span>Impressão de Etiquetas para Prateleira</span>
+                        </h2>
+                        <p class="text-xs text-gray-500 mt-1">Selecione os artigos e ajuste as quantidades de etiquetas para impressão.</p>
+                    </div>
+
+                    <div class="flex items-center gap-3">
+                        <button onclick="selecionarTodosProdutosEtiquetas(true)" class="text-xs font-bold bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg border">
+                            Selecionar Todos
+                        </button>
+                        <button onclick="selecionarTodosProdutosEtiquetas(false)" class="text-xs font-bold bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg border">
+                            Desmarcar Todos
+                        </button>
+                        <button onclick="imprimirEtiquetasPrateleira()" class="bg-brandPink hover:bg-pink-600 text-white font-bold text-xs px-5 py-2.5 rounded-lg shadow flex items-center gap-2 transition">
+                            <i data-lucide="printer" class="w-4 h-4"></i>
+                            <span>Imprimir Etiquetas Selecionadas</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-white p-6 rounded-xl shadow-sm border no-print">
+                    <h3 class="text-sm font-bold text-gray-700 mb-3">Selecione os Produtos e Quantidade de Etiquetas</h3>
+                    <div class="border rounded-lg overflow-hidden max-h-64 overflow-y-auto">
+                        <table class="w-full text-left text-xs">
+                            <thead class="bg-gray-100 border-b font-bold text-gray-600 uppercase sticky top-0">
+                                <tr>
+                                    <th class="p-3 text-center w-12">Imprimir</th>
+                                    <th class="p-3">Código</th>
+                                    <th class="p-3">Nome do Produto</th>
+                                    <th class="p-3 text-right">Preço Venda (CVE)</th>
+                                    <th class="p-3 text-center w-32">Qtd. Etiquetas</th>
+                                    <th class="p-3 text-center">Pré-visualização</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tabela-selecao-etiquetas-body" class="divide-y"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="bg-white p-6 rounded-xl shadow-sm border">
+                    <h3 class="text-sm font-bold text-gray-700 mb-4 no-print flex items-center justify-between">
+                        <span>Folha de Etiquetas para Impressão</span>
+                        <span class="text-xs font-normal text-gray-500">Tamanho Padrão Prateleira: 60mm x 35mm</span>
+                    </h3>
+
+                    <div id="seccao-impressao-etiquetas" class="grid grid-cols-2 md:grid-cols-3 gap-4">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ABA 3: INVENTÁRIO -->
+        <div id="aba-inventario" class="hidden flex-1 p-6 bg-gray-50 overflow-y-auto w-full">
+            <div class="max-w-4xl mx-auto bg-white p-6 rounded-xl shadow-sm border">
+                <div class="flex justify-between items-center mb-6 border-b pb-4">
+                    <div>
+                        <h2 class="text-lg font-bold text-gray-800 flex items-center space-x-2">
+                            <i data-lucide="boxes" class="text-brandBlue"></i>
+                            <span>Gestão Geral de Inventário & Stocks</span>
+                        </h2>
+                    </div>
+                    <button onclick="window.print()" class="bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold px-3 py-2 rounded-lg border flex items-center gap-1 transition">
+                        <i data-lucide="printer" class="w-4 h-4"></i>
+                        <span>Imprimir Inventário</span>
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-3 gap-4 mb-6">
+                    <div class="bg-blue-50 border border-blue-100 p-4 rounded-xl text-center">
+                        <span class="text-xs text-blue-600 font-bold uppercase block mb-1">Total de Artigos</span>
+                        <span id="inv-total-artigos" class="text-2xl font-black text-blue-900">0</span>
+                    </div>
+                    <div class="bg-emerald-50 border border-emerald-100 p-4 rounded-xl text-center">
+                        <span class="text-xs text-emerald-600 font-bold uppercase block mb-1">Unidades em Stock</span>
+                        <span id="inv-total-unidades" class="text-2xl font-black text-emerald-900">0</span>
+                    </div>
+                    <div class="bg-red-50 border border-red-100 p-4 rounded-xl text-center">
+                        <span class="text-xs text-red-600 font-bold uppercase block mb-1">Stock Crítico (≤ 3)</span>
+                        <span id="inv-stock-critico" class="text-2xl font-black text-red-700">0</span>
+                    </div>
+                </div>
+
+                <div class="border rounded-lg overflow-hidden max-h-96 overflow-y-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-gray-100 border-b uppercase font-bold text-gray-600 sticky top-0">
+                            <tr>
+                                <th class="p-3">Cód</th>
+                                <th class="p-3">Artigo</th>
+                                <th class="p-3 text-right">P. Custo</th>
+                                <th class="p-3 text-right">P. Venda</th>
+                                <th class="p-3 text-center">Qtd em Stock</th>
+                                <th class="p-3 text-center">Ajuste / Entrada</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabela-inventario-body" class="divide-y"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ABA 4: CLIENTES -->
+        <div id="aba-clientes" class="hidden flex-1 p-6 bg-gray-50 overflow-y-auto w-full">
+            <div class="max-w-4xl mx-auto bg-white p-6 rounded-xl shadow-sm border">
+                <h2 class="text-lg font-bold text-gray-800 mb-4 flex items-center space-x-2">
+                    <i data-lucide="user-plus" class="text-brandBlue"></i>
+                    <span>Cadastrar Novo Cliente</span>
+                </h2>
+                <form id="form-cadastrar-cliente" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-600 mb-1">Nome Completo / Razão Social</label>
+                        <input type="text" id="cad-nome-cliente" required placeholder="Ex: João da Silva / Empresa X" class="w-full border rounded-lg p-2 text-sm">
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 mb-1">NIF / NPU</label>
+                            <input type="text" id="cad-nif-cliente" placeholder="Ex: 200123456" class="w-full border rounded-lg p-2 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 mb-1">Telefone / Contacto</label>
+                            <input type="text" id="cad-tel-cliente" placeholder="Ex: +238 9912345" class="w-full border rounded-lg p-2 text-sm">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 mb-1">Email</label>
+                            <input type="email" id="cad-email-cliente" placeholder="Ex: cliente@email.com" class="w-full border rounded-lg p-2 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 mb-1">Morada / Endereço</label>
+                            <input type="text" id="cad-morada-cliente" placeholder="Ex: Fazenda, Praia" class="w-full border rounded-lg p-2 text-sm">
+                        </div>
+                    </div>
+                    <button type="submit" class="w-full bg-brandBlue hover:bg-blue-600 text-white font-bold py-2 rounded-lg transition">Guardar Cliente</button>
+                </form>
+
+                <h3 class="text-sm font-bold text-gray-700 mt-8 mb-2">Clientes Cadastrados</h3>
+                <div class="border rounded-lg overflow-hidden">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-gray-100 border-b">
+                            <tr>
+                                <th class="p-3">Nome</th>
+                                <th class="p-3">NIF</th>
+                                <th class="p-3">Contacto</th>
+                                <th class="p-3">Email</th>
+                                <th class="p-3">Morada</th>
+                                <th class="p-3 text-center">Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody id="lista-clientes-body" class="divide-y"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ABA 5: OPERADORES -->
+        <div id="aba-operadores" class="hidden flex-1 p-6 bg-gray-50 overflow-y-auto w-full">
+            <div class="max-w-2xl mx-auto bg-white p-6 rounded-xl shadow-sm border">
+                <h2 class="text-lg font-bold text-gray-800 mb-4 flex items-center space-x-2">
+                    <i data-lucide="shield-check" class="text-brandBlue"></i>
+                    <span>Cadastrar Novo Operador</span>
+                </h2>
+                <form id="form-cadastrar-operador" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-600 mb-1">Nome do Operador</label>
+                        <input type="text" id="cad-nome-operador" required placeholder="Ex: Carlos Silva" class="w-full border rounded-lg p-2 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-600 mb-1">Função / Cargo</label>
+                        <input type="text" id="cad-cargo-operador" placeholder="Ex: Operador de Caixa" class="w-full border rounded-lg p-2 text-sm">
+                    </div>
+                    <button type="submit" class="w-full bg-brandBlue hover:bg-blue-600 text-white font-bold py-2 rounded-lg transition">Guardar Operador</button>
+                </form>
+
+                <h3 class="text-sm font-bold text-gray-700 mt-8 mb-2">Operadores Registados</h3>
+                <div class="border rounded-lg overflow-hidden">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-gray-100 border-b">
+                            <tr>
+                                <th class="p-3">Nome</th>
+                                <th class="p-3">Cargo</th>
+                                <th class="p-3 text-center">Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody id="lista-operadores-body" class="divide-y"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ABA 6: HISTÓRICO DE VENDAS (COM FILTROS DE DATA E IMPRESSÃO) -->
+        <div id="aba-vendas" class="hidden flex-1 p-6 bg-gray-50 overflow-y-auto w-full">
+            <div class="max-w-5xl mx-auto bg-white p-6 rounded-xl shadow-sm border">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 pb-4 border-b">
+                    <h2 class="text-lg font-bold text-gray-800 flex items-center space-x-2">
+                        <i data-lucide="history" class="text-brandPink"></i>
+                        <span>Histórico de Vendas</span>
+                    </h2>
+
+                    <!-- FILTROS DE DATA E BOTOES DA TABELA -->
+                    <div class="flex flex-wrap items-end gap-3 no-print">
+                        <div class="flex flex-col gap-1">
+                            <label for="startDate" class="text-[10px] font-bold uppercase text-gray-500">Data Inicial:</label>
+                            <input type="date" id="startDate" class="bg-gray-50 border border-gray-300 rounded-lg px-2 py-1.5 text-xs font-semibold focus:outline-none focus:border-brandBlue">
+                        </div>
+                        <div class="flex flex-col gap-1">
+                            <label for="endDate" class="text-[10px] font-bold uppercase text-gray-500">Data Final:</label>
+                            <input type="date" id="endDate" class="bg-gray-50 border border-gray-300 rounded-lg px-2 py-1.5 text-xs font-semibold focus:outline-none focus:border-brandBlue">
+                        </div>
+                        <button onclick="filtrarHistoricoVendas()" class="bg-brandBlue hover:bg-blue-600 text-white font-bold text-xs px-4 py-2 rounded-lg shadow transition">
+                            Filtrar
+                        </button>
+                        <button onclick="limparFiltroHistorico()" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs px-3 py-2 rounded-lg border transition">
+                            Limpar
+                        </button>
+                        <button onclick="imprimirHistoricoFiltrado()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2 rounded-lg shadow flex items-center gap-1 transition">
+                            <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                            <span>Imprimir Relatório</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="border rounded-lg overflow-hidden">
+                    <table class="w-full text-left text-sm">
+                        <thead class="bg-gray-100 border-b text-xs uppercase text-gray-600">
+                            <tr>
+                                <th class="p-3">Data / Hora</th>
+                                <th class="p-3">Tipo Doc</th>
+                                <th class="p-3">Nº Doc</th>
+                                <th class="p-3">Cliente</th>
+                                <th class="p-3 font-bold text-right">Total</th>
+                                <th class="p-3 text-center no-print">Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historico-vendas-body" class="divide-y text-gray-700"></tbody>
+                        <tfoot class="bg-gray-50 border-t font-bold text-xs text-gray-800">
+                            <tr>
+                                <td colspan="4" class="p-3 text-right uppercase">Total do Período:</td>
+                                <td id="historico-total-acumulado" class="p-3 text-right text-emerald-600 font-extrabold text-sm">0 CVE</td>
+                                <td class="no-print"></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ABA 7: FECHO DE CAIXA -->
+        <div id="aba-fecho" class="hidden flex-1 p-6 bg-gray-50 overflow-y-auto w-full">
+            <div class="max-w-4xl mx-auto space-y-6">
+                <div class="bg-white p-6 rounded-xl shadow-sm border">
+                    <div class="flex justify-between items-center mb-6 border-b pb-3">
+                        <h2 class="text-lg font-bold text-gray-800">Fecho de Caixa</h2>
+                        <button onclick="fecharEImprimirCaixa()" class="bg-brandBlue hover:bg-blue-600 text-white text-xs font-bold px-4 py-2 rounded-lg transition">Imprimir e Fechar Caixa</button>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                        <div class="bg-gray-50 border p-4 rounded-xl text-center">
+                            <span class="text-xs text-gray-500 font-bold uppercase block mb-1">Nome do Operador</span>
+                            <span id="fecho-op-nome" class="text-xl font-black text-gray-800">--</span>
+                        </div>
+                        <div class="bg-emerald-50 border border-emerald-200 p-4 rounded-xl text-center">
+                            <span class="text-xs text-emerald-600 font-bold uppercase block mb-1">Total de Venda</span>
+                            <span id="fecho-op-total" class="text-2xl font-black text-emerald-900">0 CVE</span>
+                        </div>
+                        <div class="bg-red-50 border border-red-200 p-4 rounded-xl text-center">
+                            <span class="text-xs text-red-600 font-bold uppercase block mb-1">Número de Fatura Anulado</span>
+                            <span id="fecho-op-anulados" class="text-2xl font-black text-red-700">0</span>
+                        </div>
+                    </div>
+
+                    <div class="border rounded-xl p-4 bg-gray-50">
+                        <h3 class="text-xs font-bold text-gray-600 uppercase mb-3">Tipos de Fatura Feito</h3>
+                        <div id="fecho-tipos-doc" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- MODAL DE CONFIRMAÇÃO DE VENDA & OPÇÃO DE IMPRESSÃO -->
+    <div id="modal-confirmar" class="fixed inset-0 bg-black/60 hidden backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-2xl max-w-sm w-full p-6 text-center space-y-4">
+            <div class="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
+                <i data-lucide="printer" class="w-8 h-8"></i>
+            </div>
+            <h3 class="text-lg font-bold text-gray-800">Finalizar Venda</h3>
+            <div class="text-xs text-gray-600 space-y-1 bg-gray-50 p-3 rounded-lg border text-left">
+                <p><strong>Cliente:</strong> <span id="conf-cliente">--</span></p>
+                <p><strong>Documento:</strong> <span id="conf-doc">--</span></p>
+                <p><strong>Total a Pagar:</strong> <span id="conf-total" class="font-bold text-emerald-600">0 CVE</span></p>
+                <p><strong>Troco a Entregar:</strong> <span id="conf-troco" class="font-bold text-blue-600">0 CVE</span></p>
+            </div>
+            
+            <p class="text-xs font-semibold text-gray-500">Deseja imprimir o talão de venda em papel?</p>
+
+            <div class="flex flex-col space-y-2 pt-2">
+                <button type="button" onclick="processarEFinalizarVenda(true)" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-lg transition flex items-center justify-center gap-2">
+                    <i data-lucide="printer" class="w-4 h-4"></i>
+                    <span>Sim, Imprimir Talão</span>
+                </button>
+                <button type="button" onclick="processarEFinalizarVenda(false)" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-lg transition flex items-center justify-center gap-2">
+                    <i data-lucide="leaf" class="w-4 h-4"></i>
+                    <span>Não Imprimir (Poupar Papel)</span>
+                </button>
+                <button type="button" onclick="fecharModalConfirmacao()" class="w-full bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-2 rounded-lg transition">
+                    Cancelar / Voltar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE IMPRESSÃO DE FATURA / RECIBO / TALÃO COM QR CODE -->
+    <div id="modal-fatura" class="fixed inset-0 bg-black/60 hidden backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
+        <div id="conteudo-talao-impressao" class="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 text-gray-800 font-mono text-xs border border-gray-300">
+            <div class="text-center border-b pb-4 mb-4">
+                <h2 class="text-lg font-extrabold tracking-wider text-black">GAMEFINITY LOJA</h2>
+                <p class="text-[11px] text-gray-600">NIF: 270123456 | Praia, Cabo Verde</p>
+            </div>
+
+            <div class="mb-4 space-y-1">
+                <p><strong>DOC:</strong> <span id="fatura-tipo-doc"></span></p>
+                <p><strong>NÚMERO:</strong> <span id="fatura-num-doc"></span></p>
+                <p><strong>DATA:</strong> <span id="fatura-data"></span></p>
+                <p><strong>CLIENTE:</strong> <span id="fatura-cliente-nome"></span></p>
+                <p><strong>OPERADOR:</strong> <span id="fatura-operador"></span></p>
+            </div>
+
+            <div class="border-t border-b py-2 mb-4">
+                <table class="w-full text-left">
+                    <thead>
+                        <tr class="border-b font-bold text-[11px]">
+                            <th class="py-1">QTD</th>
+                            <th class="py-1">ARTIGO</th>
+                            <th class="py-1 text-right">TOTAL</th>
+                        </tr>
+                    </thead>
+                    <tbody id="fatura-itens-list"></tbody>
+                </table>
+            </div>
+
+            <div class="space-y-1 text-right mb-4">
+                <p>Total IVA (15%): <span id="fatura-iva"></span> CVE</p>
+                <p class="text-sm font-bold text-black border-t pt-1">TOTAL: <span id="fatura-total"></span> CVE</p>
+            </div>
+
+            <!-- QR Code Fiscal -->
+            <div class="flex flex-col items-center justify-center my-4 p-3 border border-dashed rounded-lg bg-gray-50">
+                <div id="qrcode-container" class="mb-2 bg-white p-2 rounded border flex justify-center"></div>
+                <p class="text-[9px] text-gray-500 font-sans text-center">Processado por programa certificado DNRE nº 104/2026</p>
+            </div>
+
+            <div class="flex space-x-2 mt-4 no-print">
+                <button type="button" onclick="fecharModalFatura()" class="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 rounded-lg">Fechar</button>
+                <button type="button" onclick="imprimirTalaoAtual()" class="flex-1 bg-brandBlue hover:bg-blue-600 text-white font-bold py-2 rounded-lg flex items-center justify-center gap-1">
+                    <i data-lucide="printer" class="w-4 h-4"></i>
+                    <span>Imprimir Talão</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- FOOTER COM CRÉDITOS E CONTACTOS -->
+    <footer class="bg-white border-t border-gray-200 px-6 py-2 text-xs text-gray-500 flex justify-between items-center">
+        <div><span class="font-bold text-gray-700">GAMEFINITY POS</span> &copy; 2026</div>
+        <div class="flex items-center space-x-4">
+            <div class="flex items-center space-x-1">
+                <i data-lucide="code" class="w-3.5 h-3.5 text-brandBlue"></i>
+                <span>Desenvolvido por:</span>
+                <strong class="text-gray-800 font-bold">Amilcar da Luz Leal Vaz</strong>
+            </div>
+            <div class="flex items-center space-x-3 text-gray-600 border-l pl-4 border-gray-300">
+                <a href="mailto:Amilcarluzleal@gmail.com" class="flex items-center space-x-1 hover:text-brandBlue transition">
+                    <i data-lucide="mail" class="w-3.5 h-3.5 text-brandBlue"></i>
+                    <span>Amilcarluzleal@gmail.com</span>
+                </a>
+                <a href="tel:+2385977125" class="flex items-center space-x-1 hover:text-brandBlue transition">
+                    <i data-lucide="phone" class="w-3.5 h-3.5 text-emerald-600"></i>
+                    <span>+238 5977125</span>
+                </a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- LÓGICA SCRIPT COMPLETA -->
+    <script>
+        // ESTADO GLOBAL
+        let produtos = JSON.parse(localStorage.getItem('gf_produtos')) || [
+            { id: 1, codigo: 'PS5', nome: 'Comando DualSense PS5', precoCusto: 5500, preco: 8500, stock: 10, temIva: true },
+            { id: 2, codigo: 'FC24', nome: 'Jogo EA Sports FC 24 PS5', precoCusto: 4800, preco: 7500, stock: 5, temIva: true }
+        ];
+
+        let clientes = JSON.parse(localStorage.getItem('gf_clientes')) || [
+            { id: 1, nome: 'Consumidor Final', nif: '999999999', tel: '-', email: '-', morada: 'Praia' }
+        ];
+
+        let operadores = JSON.parse(localStorage.getItem('gf_operadores')) || [
+            { id: 1, nome: 'Amilcar Leal', cargo: 'Fundador & Gerente' }
+        ];
+
+        let vendas = JSON.parse(localStorage.getItem('gf_vendas')) || [];
+        let carrinho = [];
+        let selecaoEtiquetas = {};
+
+        function salvarDados() {
+            localStorage.setItem('gf_produtos', JSON.stringify(produtos));
+            localStorage.setItem('gf_clientes', JSON.stringify(clientes));
+            localStorage.setItem('gf_operadores', JSON.stringify(operadores));
+            localStorage.setItem('gf_vendas', JSON.stringify(vendas));
+            verificarAlertasStock();
+            filtrarArtigosCatalogo();
+        }
+
+        /* ----- FUNÇÕES DE PRECIFICAÇÃO DINÂMICA (MARGEM E IVA) ----- */
+        function calcularPrecoPorMargem() {
+            const custo = parseFloat(document.getElementById('cad-preco-custo').value) || 0;
+            const margem = parseFloat(document.getElementById('cad-margem').value) || 0;
+            const temIva = document.getElementById('cad-iva').value === 'true';
+
+            if (custo > 0) {
+                const precoBase = custo * (1 + margem / 100);
+                const precoVendaFinal = temIva ? precoBase * 1.15 : precoBase;
+                const lucro = precoVendaFinal - custo;
+
+                document.getElementById('cad-preco').value = precoVendaFinal.toFixed(2);
+                document.getElementById('cad-lucro').value = lucro.toFixed(2) + ' CVE';
+            } else {
+                document.getElementById('cad-preco').value = '';
+                document.getElementById('cad-lucro').value = '';
+            }
+        }
+
+        function calcularPrecoPorVenda() {
+            const custo = parseFloat(document.getElementById('cad-preco-custo').value) || 0;
+            const venda = parseFloat(document.getElementById('cad-preco').value) || 0;
+            const temIva = document.getElementById('cad-iva').value === 'true';
+
+            if (custo > 0 && venda >= custo) {
+                const vendaSemIva = temIva ? venda / 1.15 : venda;
+                const margem = ((vendaSemIva - custo) / custo) * 100;
+                const lucro = venda - custo;
+
+                document.getElementById('cad-margem').value = margem.toFixed(2);
+                document.getElementById('cad-lucro').value = lucro.toFixed(2) + ' CVE';
+            } else {
+                document.getElementById('cad-margem').value = '';
+                document.getElementById('cad-lucro').value = '0.00 CVE';
+            }
+        }
+
+        /* ----- FUNÇÕES DE EDIÇÃO E LIMPEZA DE FORMULÁRIO DE PRODUTOS ----- */
+        function editarProduto(id) {
+            const produto = produtos.find(p => p.id === id);
+            if (!produto) return;
+
+            document.getElementById('cad-id').value = produto.id;
+            document.getElementById('cad-codigo').value = produto.codigo;
+            document.getElementById('cad-nome').value = produto.nome;
+            document.getElementById('cad-iva').value = produto.temIva ? 'true' : 'false';
+            document.getElementById('cad-preco-custo').value = produto.precoCusto || 0;
+            document.getElementById('cad-preco').value = produto.preco;
+            document.getElementById('cad-stock').value = produto.stock;
+
+            calcularPrecoPorVenda();
+
+            document.getElementById('titulo-form-produto').innerText = 'Editar Produto Existente';
+            document.getElementById('btn-salvar-texto').innerText = 'Atualizar Produto';
+            document.getElementById('btn-cancelar-edicao').classList.remove('hidden');
+
+            document.getElementById('cad-nome').focus();
+        }
+
+        function limparFormularioProduto() {
+            const formCadProd = document.getElementById('form-cadastrar');
+            if (formCadProd) formCadProd.reset();
+            
+            document.getElementById('cad-id').value = '';
+            document.getElementById('cad-lucro').value = '';
+            document.getElementById('titulo-form-produto').innerText = 'Cadastrar Novo Produto e Precificação';
+            document.getElementById('btn-salvar-texto').innerText = 'Guardar Produto';
+            document.getElementById('btn-cancelar-edicao').classList.add('hidden');
+        }
+
+        /* ----- FUNÇÃO DE IMPORTAÇÃO DE FICHEIROS ----- */
+        function descarregarModeloCSV() {
+            const conteudo = "codigo,nome,precoCusto,precoVenda,stock,temIva\nGF-PS5-01,Consola PlayStation 5,48000,65000,5,true\nGF-ACC-02,Auscultadores Pulse 3D,8500,12000,8,true\nGF-GAME-03,Jogo Spider-Man 2,4500,6800,12,false";
+            const blob = new Blob([conteudo], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = "modelo_produtos_gamefinity.csv";
+            link.click();
+        }
+
+        function processarImportacaoFicheiro() {
+            const fileInput = document.getElementById('input-ficheiro-importar');
+            if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
+                alert('Por favor, selecione um ficheiro .csv ou .json para importar!');
+                return;
+            }
+
+            const ficheiro = fileInput.files[0];
+            const leitor = new FileReader();
+
+            leitor.onload = function(e) {
+                const conteudo = e.target.result;
+                let novosProdutos = [];
+
+                try {
+                    if (ficheiro.name.endsWith('.json')) {
+                        const parsed = JSON.parse(conteudo);
+                        novosProdutos = Array.isArray(parsed) ? parsed : [parsed];
+                    } else {
+                        const linhas = conteudo.split(/\r\n|\n/);
+                        if (linhas.length < 2) {
+                            alert('O ficheiro CSV parece estar vazio ou sem linhas de dados.');
+                            return;
+                        }
+
+                        const cabecalho = linhas[0].split(',').map(c => c.trim().toLowerCase().replace(/['"]/g, ''));
+                        
+                        for (let i = 1; i < linhas.length; i++) {
+                            const linha = linhas[i].trim();
+                            if (!linha) continue;
+
+                            const valores = linha.split(',').map(v => v.trim().replace(/['"]/g, ''));
+                            if (valores.length < 2) continue;
+
+                            let prod = { id: Date.now() + i };
+                            cabecalho.forEach((col, idx) => {
+                                const val = valores[idx] || '';
+                                if (col === 'codigo' || col === 'cod') prod.codigo = val;
+                                else if (col === 'nome' || col === 'descricao' || col === 'artigo') prod.nome = val;
+                                else if (col === 'precocusto' || col === 'custo' || col === 'compra') prod.precoCusto = parseFloat(val) || 0;
+                                else if (col === 'precovenda' || col === 'preco' || col === 'price' || col === 'pvp') prod.preco = parseFloat(val) || 0;
+                                else if (col === 'stock' || col === 'qtd' || col === 'quantidade') prod.stock = parseInt(val) || 0;
+                                else if (col === 'temiva' || col === 'iva') prod.temIva = val.toLowerCase() === 'true' || val === '1' || val.toLowerCase() === 'sim';
+                            });
+
+                            if (prod.nome && prod.codigo) {
+                                if (prod.temIva === undefined) prod.temIva = true;
+                                if (prod.precoCusto === undefined) prod.precoCusto = 0;
+                                novosProdutos.push(prod);
+                            }
+                        }
+                    }
+
+                    if (novosProdutos.length === 0) {
+                        alert('Nenhum produto válido foi identificado no ficheiro. Verifique o formato do cabeçalho.');
+                        return;
+                    }
+
+                    let adicionados = 0;
+                    let atualizados = 0;
+
+                    novosProdutos.forEach(pNovo => {
+                        const idxExistente = produtos.findIndex(p => p.codigo.toLowerCase() === String(pNovo.codigo).toLowerCase());
+                        if (idxExistente !== -1) {
+                            produtos[idxExistente] = {
+                                ...produtos[idxExistente],
+                                nome: pNovo.nome || produtos[idxExistente].nome,
+                                precoCusto: pNovo.precoCusto !== undefined ? parseFloat(pNovo.precoCusto) : produtos[idxExistente].precoCusto,
+                                preco: pNovo.preco !== undefined ? parseFloat(pNovo.preco) : produtos[idxExistente].preco,
+                                stock: pNovo.stock !== undefined ? parseInt(pNovo.stock) : produtos[idxExistente].stock,
+                                temIva: pNovo.temIva !== undefined ? pNovo.temIva : produtos[idxExistente].temIva
+                            };
+                            atualizados++;
+                        } else {
+                            produtos.push({
+                                id: pNovo.id || Date.now() + Math.random(),
+                                codigo: String(pNovo.codigo),
+                                nome: pNovo.nome || 'Produto Sem Nome',
+                                precoCusto: parseFloat(pNovo.precoCusto) || 0,
+                                preco: parseFloat(pNovo.preco) || 0,
+                                stock: parseInt(pNovo.stock) || 0,
+                                temIva: pNovo.temIva !== undefined ? Boolean(pNovo.temIva) : true
+                            });
+                            adicionados++;
+                        }
+                    });
+
+                    salvarDados();
+                    renderTabelaProdutos();
+                    fileInput.value = '';
+                    alert(`Importação concluída com sucesso!\n\n- Novas inserções: ${adicionados}\n- Atualizações: ${atualizados}`);
+
+                } catch (err) {
+                    alert('Erro ao processar o ficheiro. Certifique-se de que é um formato CSV ou JSON válido.');
+                    console.error(err);
+                }
+            };
+
+            leitor.readAsText(ficheiro);
+        }
+
+        function verificarAlertasStock() {
+            const artigosCriticos = produtos.filter(p => p.stock <= 3).length;
+            const badge = document.getElementById('badge-alerta-stock');
+            if (badge) {
+                if (artigosCriticos > 0) badge.classList.remove('hidden');
+                else badge.classList.add('hidden');
+            }
+        }
+
+        function gerarNumeroDocumento() {
+            const tipoDocSelect = document.getElementById('select-tipo-doc');
+            if (!tipoDocSelect) return;
+            const tipo = tipoDocSelect.value;
+            const inputNumDoc = document.getElementById('input-num-doc');
+            const ano = new Date().getFullYear();
+            let prefixo = 'TV';
+            if(tipo === 'Fatura Recibo') prefixo = 'FR';
+            else if(tipo === 'Fatura Pro Forma') prefixo = 'FP';
+            else if(tipo === 'Fatura de Crédito') prefixo = 'NC';
+
+            const count = vendas.filter(v => v.tipoDoc === tipo).length + 1;
+            inputNumDoc.value = `${prefixo} ${ano}/${String(count).padStart(4, '0')}`;
+        }
+
+        function renderDropdownClientes() {
+            const select = document.getElementById('select-cliente');
+            if (!select) return;
+            select.innerHTML = '';
+            clientes.forEach(c => {
+                const option = document.createElement('option');
+                option.value = c.nome;
+                option.textContent = c.nif && c.nif !== '-' ? `${c.nome} (NIF: ${c.nif})` : c.nome;
+                select.appendChild(option);
+            });
+        }
+
+        function renderDropdownOperadores() {
+            const select = document.getElementById('select-operador');
+            if (!select) return;
+            select.innerHTML = '';
+            operadores.forEach(op => {
+                const option = document.createElement('option');
+                option.value = op.nome;
+                option.textContent = op.nome;
+                select.appendChild(option);
+            });
+        }
+
+        function filtrarArtigosCatalogo() {
+            const container = document.getElementById('catalogo-produtos-pos');
+            if(!container) return;
+
+            const termoInput = document.getElementById('input-pesquisa-artigo');
+            const termo = termoInput ? termoInput.value.trim().toLowerCase() : '';
+
+            const produtosFiltrados = produtos.filter(p => 
+                p.nome.toLowerCase().includes(termo) || p.codigo.toLowerCase().includes(termo)
+            );
+
+            container.innerHTML = '';
+
+            if(produtosFiltrados.length === 0) {
+                container.innerHTML = '<div class="col-span-full text-center text-xs text-gray-400 py-2">Nenhum artigo encontrado.</div>';
+                return;
+            }
+
+            produtosFiltrados.forEach(p => {
+                const semStock = p.stock < 1;
+                const card = document.createElement('button');
+                card.type = 'button';
+                card.onclick = () => adicionarAoCarrinho(p);
+                card.className = `p-2 rounded border text-left transition flex flex-col justify-between ${
+                    semStock ? 'bg-red-50 border-red-200 opacity-60 cursor-not-allowed' : 'bg-white hover:border-brandBlue hover:shadow-sm cursor-pointer'
+                }`;
+
+                card.innerHTML = `
+                    <div class="flex justify-between items-start">
+                        <span class="font-mono text-[10px] font-bold text-gray-500">${p.codigo}</span>
+                        <span class="text-[9px] font-bold px-1 rounded ${p.stock <= 3 ? 'bg-red-100 text-red-600' : 'bg-gray-100 text-gray-600'}">Stk: ${p.stock}</span>
+                    </div>
+                    <div class="text-xs font-bold text-gray-800 line-clamp-1 my-0.5">${p.nome}</div>
+                    <div class="text-xs font-black text-brandBlue">${p.preco.toLocaleString()} <span class="text-[9px]">CVE</span></div>
+                `;
+
+                container.appendChild(card);
+            });
+        }
+
+        function pressKey(val) {
+            const input = document.getElementById('input-codigo');
+            if (input) {
+                input.value += val;
+                input.focus();
+            }
+        }
+
+        function clearInput() {
+            const input = document.getElementById('input-codigo');
+            if (input) input.value = '';
+        }
+
+        function adicionarAoCarrinho(produto) {
+            const itemExistente = carrinho.find(i => i.id === produto.id);
+            if(itemExistente) {
+                if(itemExistente.qtd + 1 > produto.stock) {
+                    alert(`Stock insuficiente! Apenas ${produto.stock} un. disponíveis.`);
+                    return;
+                }
+                itemExistente.qtd += 1;
+            } else {
+                if(produto.stock < 1) {
+                    alert('Produto sem stock disponível!');
+                    return;
+                }
+                carrinho.push({ ...produto, qtd: 1 });
+            }
+            renderCarrinho();
+        }
+
+        function removerDoCarrinho(id) {
+            carrinho = carrinho.filter(i => i.id !== id);
+            renderCarrinho();
+        }
+
+        function renderCarrinho() {
+            const tbody = document.getElementById('carrinho-body');
+            if (!tbody) return;
+            tbody.innerHTML = '';
+            
+            let total = 0, totalIva = 0, totalItens = 0;
+
+            carrinho.forEach(item => {
+                const subtotal = item.preco * item.qtd;
+                total += subtotal;
+                totalItens += item.qtd;
+                if (item.temIva) totalIva += subtotal * 0.15;
+
+                tbody.innerHTML += `
+                    <tr>
+                        <td class="p-3 font-mono text-xs">${item.codigo}</td>
+                        <td class="p-3 font-semibold">${item.nome}</td>
+                        <td class="p-3 text-center">${item.temIva ? '15%' : '0%'}</td>
+                        <td class="p-3 text-center">${item.qtd}</td>
+                        <td class="p-3 text-right">${item.preco.toLocaleString()} CVE</td>
+                        <td class="p-3 text-right font-bold">${subtotal.toLocaleString()} CVE</td>
+                        <td class="p-3 text-center">
+                            <button type="button" onclick="removerDoCarrinho(${item.id})" class="text-red-500 font-bold px-2 py-1">✕</button>
+                        </td>
+                    </tr>
+                `;
+            });
+
+            document.getElementById('display-total').innerText = total.toLocaleString();
+            document.getElementById('qtd-itens').innerText = totalItens;
+            document.getElementById('valor-iva').innerText = Math.round(totalIva).toLocaleString() + ' CVE';
+            calcularTroco();
+        }
+
+        function calcularTroco() {
+            const total = carrinho.reduce((acc, i) => acc + (i.preco * i.qtd), 0);
+            const pagoInput = document.getElementById('input-pago');
+            const pago = parseFloat(pagoInput ? pagoInput.value : 0) || 0;
+            const troco = pago - total;
+            document.getElementById('display-troco').innerText = (troco > 0 ? troco.toLocaleString() : 0) + ' CVE';
+        }
+
+        function abrirModalConfirmacao() {
+            if(carrinho.length === 0) {
+                alert('O carrinho está vazio! Adicione artigos antes de finalizar.');
+                return;
+            }
+
+            const total = carrinho.reduce((acc, i) => acc + (i.preco * i.qtd), 0);
+            const pago = parseFloat(document.getElementById('input-pago').value) || 0;
+
+            if (pago > 0 && pago < total) {
+                alert('O valor pago é insuficiente para cobrir o total da venda!');
+                return;
+            }
+
+            document.getElementById('conf-cliente').innerText = document.getElementById('select-cliente').value;
+            document.getElementById('conf-doc').innerText = document.getElementById('input-num-doc').value;
+            document.getElementById('conf-total').innerText = total.toLocaleString() + ' CVE';
+            document.getElementById('conf-troco').innerText = (pago > total ? pago - total : 0).toLocaleString() + ' CVE';
+
+            document.getElementById('modal-confirmar').classList.remove('hidden');
+        }
+
+        function fecharModalConfirmacao() {
+            document.getElementById('modal-confirmar').classList.add('hidden');
+        }
+
+        function processarEFinalizarVenda(deveImprimir = false) {
+            fecharModalConfirmacao();
+
+            const total = carrinho.reduce((acc, i) => acc + (i.preco * i.qtd), 0);
+            const totalIva = carrinho.reduce((acc, i) => acc + (i.temIva ? (i.preco * i.qtd * 0.15) : 0), 0);
+            const clienteNome = document.getElementById('select-cliente').value;
+            const objCliente = clientes.find(c => c.nome === clienteNome) || { nif: '999999999' };
+
+            const novaVenda = {
+                data: new Date().toLocaleString('pt-PT'),
+                tipoDoc: document.getElementById('select-tipo-doc').value,
+                numDoc: document.getElementById('input-num-doc').value,
+                cliente: clienteNome,
+                nifCliente: objCliente.nif,
+                operador: document.getElementById('select-operador').value,
+                itens: carrinho.map(i => `${i.qtd}x ${i.nome}`).join(', '),
+                detalheItens: [...carrinho],
+                total: total,
+                totalIva: Math.round(totalIva),
+                fechado: false
+            };
+
+            carrinho.forEach(itemCarrinho => {
+                const prod = produtos.find(p => p.id === itemCarrinho.id);
+                if(prod) prod.stock = Math.max(0, prod.stock - itemCarrinho.qtd);
+            });
+
+            vendas.unshift(novaVenda);
+            salvarDados();
+
+            carrinho = []; 
+            document.getElementById('carrinho-body').innerHTML = ''; 
+            document.getElementById('display-total').innerText = '0'; 
+            document.getElementById('qtd-itens').innerText = '0'; 
+            document.getElementById('valor-iva').innerText = '0 CVE'; 
+            document.getElementById('display-troco').innerText = '0 CVE'; 
+            
+            const inputPago = document.getElementById('input-pago');
+            if (inputPago) inputPago.value = '';
+
+            gerarNumeroDocumento();
+            
+            if (deveImprimir) {
+                mostrarFaturaModal(novaVenda);
+                setTimeout(() => {
+                    imprimirTalaoAtual();
+                }, 200);
+            }
+        }
+
+        function mostrarFaturaModal(venda) {
+            document.getElementById('fatura-tipo-doc').innerText = venda.tipoDoc;
+            document.getElementById('fatura-num-doc').innerText = venda.numDoc;
+            document.getElementById('fatura-data').innerText = venda.data;
+            document.getElementById('fatura-cliente-nome').innerText = venda.cliente;
+            document.getElementById('fatura-operador').innerText = venda.operador;
+
+            const itensList = document.getElementById('fatura-itens-list');
+            itensList.innerHTML = '';
+            venda.detalheItens.forEach(item => {
+                itensList.innerHTML += `
+                    <tr>
+                        <td class="py-1">${item.qtd}x</td>
+                        <td class="py-1">${item.nome}</td>
+                        <td class="py-1 text-right">${(item.preco * item.qtd).toLocaleString()}</td>
+                    </tr>
+                `;
+            });
+
+            document.getElementById('fatura-iva').innerText = venda.totalIva.toLocaleString();
+            document.getElementById('fatura-total').innerText = venda.total.toLocaleString();
+
+            const stringFiscalDNRE = `270123456|${venda.tipoDoc}|${venda.numDoc}|${venda.data}|${venda.total}|${venda.totalIva}|${venda.nifCliente}`;
+            const qrContainer = document.getElementById('qrcode-container');
+            qrContainer.innerHTML = '';
+            
+            if (typeof QRCode !== 'undefined') {
+                new QRCode(qrContainer, { text: stringFiscalDNRE, width: 90, height: 90 });
+            } else {
+                qrContainer.innerText = "[QR Code Fiscal Indisponível]";
+            }
+
+            document.getElementById('modal-fatura').classList.remove('hidden');
+        }
+
+        function fecharModalFatura() {
+            document.getElementById('modal-fatura').classList.add('hidden');
+        }
+
+        function imprimirTalaoAtual() {
+            document.body.classList.add('imprimindo-talao');
+            document.body.classList.remove('imprimindo-etiquetas', 'imprimindo-historico');
+            window.print();
+            document.body.classList.remove('imprimindo-talao');
+        }
+
+        function mudarAba(aba) {
+            ['pos', 'produtos', 'etiquetas', 'inventario', 'clientes', 'operadores', 'vendas', 'fecho'].forEach(a => {
+                const el = document.getElementById(`aba-${a}`);
+                if (el) el.classList.add('hidden');
+                
+                const tab = document.getElementById(`tab-${a}`);
+                if (tab) {
+                    tab.classList.remove('text-brandBlue', 'border-b-2', 'border-brandBlue');
+                    tab.classList.add('hover:text-brandBlue');
+                }
+            });
+
+            const abaAtiva = document.getElementById(`aba-${aba}`);
+            if (abaAtiva) abaAtiva.classList.remove('hidden');
+
+            const tabAtiva = document.getElementById(`tab-${aba}`);
+            if (tabAtiva) {
+                tabAtiva.classList.add('text-brandBlue', 'border-b-2', 'border-brandBlue');
+                tabAtiva.classList.remove('hover:text-brandBlue');
+            }
+
+            if(aba === 'pos') filtrarArtigosCatalogo();
+            if(aba === 'etiquetas') renderAbaEtiquetas();
+            if(aba === 'inventario') renderInventario();
+            if(aba === 'produtos') renderTabelaProdutos();
+            if(aba === 'clientes') renderTabelaClientes();
+            if(aba === 'operadores') renderTabelaOperadores();
+            if(aba === 'vendas') renderHistoricoVendas();
+            if(aba === 'fecho') renderRelatoriosFecho();
+        }
+
+        function renderAbaEtiquetas() {
+            produtos.forEach(p => {
+                if(selecaoEtiquetas[p.id] === undefined) {
+                    selecaoEtiquetas[p.id] = { ativo: true, qtd: 1 };
+                }
+            });
+
+            renderTabelaSelecaoEtiquetas();
+            gerarEtiquetasPrateleira();
+        }
+
+        function renderTabelaSelecaoEtiquetas() {
+            const tbody = document.getElementById('tabela-selecao-etiquetas-body');
+            if(!tbody) return;
+            tbody.innerHTML = '';
+
+            produtos.forEach(p => {
+                const sel = selecaoEtiquetas[p.id] || { ativo: true, qtd: 1 };
+                tbody.innerHTML += `
+                    <tr class="hover:bg-gray-50">
+                        <td class="p-3 text-center">
+                            <input type="checkbox" ${sel.ativo ? 'checked' : ''} onchange="atualizarSelecaoEtiqueta(${p.id}, 'ativo', this.checked)" class="w-4 h-4 text-brandBlue rounded focus:ring-brandBlue">
+                        </td>
+                        <td class="p-3 font-mono font-bold text-gray-700">${p.codigo}</td>
+                        <td class="p-3 font-semibold text-gray-800">${p.nome}</td>
+                        <td class="p-3 text-right font-bold text-gray-900">${p.preco.toLocaleString()} CVE</td>
+                        <td class="p-3 text-center">
+                            <input type="number" min="1" max="50" value="${sel.qtd}" onchange="atualizarSelecaoEtiqueta(${p.id}, 'qtd', parseInt(this.value) || 1)" class="w-16 border rounded px-2 py-1 text-center font-bold">
+                        </td>
+                        <td class="p-3 text-center">
+                            <button onclick="imprimirEtiquetaUnica(${p.id})" class="text-xs text-brandBlue hover:underline font-bold">Imprimir 1 Un.</button>
+                        </td>
+                    </tr>
+                `;
+            });
+        }
+
+        function atualizarSelecaoEtiqueta(id, campo, valor) {
+            if(!selecaoEtiquetas[id]) selecaoEtiquetas[id] = { ativo: true, qtd: 1 };
+            selecaoEtiquetas[id][campo] = valor;
+            gerarEtiquetasPrateleira();
+        }
+
+        function selecionarTodosProdutosEtiquetas(status) {
+            produtos.forEach(p => {
+                if(!selecaoEtiquetas[p.id]) selecaoEtiquetas[p.id] = { ativo: status, qtd: 1 };
+                else selecaoEtiquetas[p.id].ativo = status;
+            });
+            renderTabelaSelecaoEtiquetas();
+            gerarEtiquetasPrateleira();
+        }
+
+        function gerarEtiquetasPrateleira() {
+            const container = document.getElementById('seccao-impressao-etiquetas');
+            if(!container) return;
+            container.innerHTML = '';
+
+            produtos.forEach(p => {
+                const sel = selecaoEtiquetas[p.id];
+                if(sel && sel.ativo) {
+                    for(let i = 0; i < sel.qtd; i++) {
+                        const cardEtiqueta = document.createElement('div');
+                        cardEtiqueta.className = "etiqueta-prateleira bg-white border-2 border-black rounded-lg p-3 flex flex-col justify-between shadow-sm relative overflow-hidden h-36 w-full max-w-[280px] mx-auto";
+                        
+                        const barcodeId = `barcode-${p.id}-${i}`;
+                        const priceFormatted = p.preco.toLocaleString();
+
+                        cardEtiqueta.innerHTML = `
+                            <div class="flex justify-between items-center border-b border-gray-300 pb-1">
+                                <span class="font-extrabold text-[11px] tracking-wider text-black">GAMEFINITY</span>
+                                <span class="text-[8px] font-bold px-1 rounded bg-gray-100 border text-gray-600">${p.temIva ? 'IVA INCL.' : 'ISENTO IVA'}</span>
+                            </div>
+
+                            <div class="my-1">
+                                <h4 class="font-extrabold text-xs text-gray-900 leading-tight line-clamp-2 uppercase">${p.nome}</h4>
+                            </div>
+
+                            <div class="flex items-end justify-between mt-auto pt-1 border-t border-dashed border-gray-300">
+                                <div class="flex flex-col items-start justify-end">
+                                    <svg id="${barcodeId}" class="max-h-9 w-28"></svg>
+                                </div>
+                                <div class="text-right">
+                                    <span class="text-[9px] uppercase font-bold text-gray-500 block -mb-1">P.V.P.</span>
+                                    <div class="text-xl font-black font-mono text-black leading-none">${priceFormatted}</div>
+                                    <span class="text-[10px] font-extrabold text-black">CVE</span>
+                                </div>
+                            </div>
+                        `;
+
+                        container.appendChild(cardEtiqueta);
+
+                        setTimeout(() => {
+                            if(typeof JsBarcode !== 'undefined') {
+                                try {
+                                    JsBarcode(`#${barcodeId}`, p.codigo, {
+                                        format: "CODE128",
+                                        height: 25,
+                                        width: 1.2,
+                                        fontSize: 9,
+                                        displayValue: true,
+                                        margin: 0
+                                    });
+                                } catch(e) {
+                                    console.log("Erro ao gerar barcode:", e);
+                                }
+                            }
+                        }, 50);
+                    }
+                }
+            });
+
+            if(container.children.length === 0) {
+                container.innerHTML = '<div class="col-span-full text-center py-8 text-gray-400 font-semibold no-print">Nenhuma etiqueta selecionada para exibição.</div>';
+            }
+        }
+
+        function imprimirEtiquetasPrateleira() {
+            document.body.classList.add('imprimindo-etiquetas');
+            document.body.classList.remove('imprimindo-talao', 'imprimindo-historico');
+            window.print();
+            document.body.classList.remove('imprimindo-etiquetas');
+        }
+
+        function imprimirEtiquetaUnica(id) {
+            produtos.forEach(p => {
+                selecaoEtiquetas[p.id] = { ativo: p.id === id, qtd: 1 };
+            });
+            renderTabelaSelecaoEtiquetas();
+            gerarEtiquetasPrateleira();
+            setTimeout(() => {
+                imprimirEtiquetasPrateleira();
+            }, 200);
+        }
+
+        function renderInventario() {
+            const tbody = document.getElementById('tabela-inventario-body');
+            if (!tbody) return;
+            tbody.innerHTML = '';
+            let unids = 0, crit = 0;
+            produtos.forEach(p => {
+                unids += p.stock;
+                if(p.stock <= 3) crit++;
+                const custo = p.precoCusto || 0;
+                tbody.innerHTML += `
+                    <tr class="${p.stock <= 3 ? 'bg-red-50' : ''}">
+                        <td class="p-3 font-mono font-bold">${p.codigo}</td>
+                        <td class="p-3 font-semibold">${p.nome}</td>
+                        <td class="p-3 text-right text-gray-500">${custo.toLocaleString()} CVE</td>
+                        <td class="p-3 text-right font-bold text-brandBlue">${p.preco.toLocaleString()} CVE</td>
+                        <td class="p-3 text-center">
+                            <input type="number" min="0" value="${p.stock}" onchange="atualizarStockDireto(${p.id}, this.value)" class="w-20 border border-gray-300 rounded px-2 py-1 text-center font-bold bg-white focus:outline-none focus:border-brandBlue">
+                        </td>
+                        <td class="p-3 text-center">
+                            <button type="button" onclick="ajustarStock(${p.id}, -1)" class="bg-gray-200 hover:bg-gray-300 px-2.5 py-1 rounded font-bold">-</button>
+                            <button type="button" onclick="ajustarStock(${p.id}, 1)" class="bg-brandBlue hover:bg-blue-600 text-white px-2.5 py-1 rounded font-bold ml-1">+</button>
+                        </td>
+                    </tr>
+                `;
+            });
+            document.getElementById('inv-total-artigos').innerText = produtos.length;
+            document.getElementById('inv-total-unidades').innerText = unids;
+            document.getElementById('inv-stock-critico').innerText = crit;
+        }
+
+        function atualizarStockDireto(id, valor) {
+            const novoValor = parseInt(valor, 10);
+            const p = produtos.find(item => item.id === id);
+            if(p && !isNaN(novoValor)) {
+                p.stock = Math.max(0, novoValor);
+                salvarDados();
+                renderInventario();
+            }
+        }
+
+        function ajustarStock(id, qtd) {
+            const p = produtos.find(item => item.id === id);
+            if(p) {
+                p.stock = Math.max(0, p.stock + qtd);
+                salvarDados();
+                renderInventario();
+            }
+        }
+
+        function renderTabelaProdutos() {
+            const tbody = document.getElementById('lista-produtos-body');
+            const totalCount = document.getElementById('total-produtos-count');
+            if (totalCount) totalCount.innerText = produtos.length;
+            if (!tbody) return;
+            tbody.innerHTML = '';
+            produtos.forEach(p => {
+                const custo = p.precoCusto || 0;
+                tbody.innerHTML += `<tr>
+                    <td class="p-3 font-bold">${p.codigo}</td>
+                    <td class="p-3">${p.nome}</td>
+                    <td class="p-3">${p.temIva ? '15%' : '0%'}</td>
+                    <td class="p-3 text-right text-gray-500 font-mono">${custo.toLocaleString()} CVE</td>
+                    <td class="p-3 text-right font-bold text-brandBlue font-mono">${p.preco.toLocaleString()} CVE</td>
+                    <td class="p-3 text-center">${p.stock}</td>
+                    <td class="p-3 text-center space-x-2">
+                        <button type="button" onclick="editarProduto(${p.id})" class="text-brandBlue hover:underline font-bold">Editar</button>
+                        <button type="button" onclick="mudarAba('etiquetas'); selecaoEtiquetas[${p.id}]={ativo:true,qtd:1}; renderAbaEtiquetas();" class="text-brandPink hover:underline font-bold">Imprimir Etiqueta</button>
+                        <button type="button" onclick="produtos=produtos.filter(x=>x.id!=${p.id});salvarDados();renderTabelaProdutos();" class="text-red-500 font-bold">Eliminar</button>
+                    </td>
+                </tr>`;
+            });
+        }
+
+        function renderTabelaClientes() {
+            const tbody = document.getElementById('lista-clientes-body');
+            if (!tbody) return;
+            tbody.innerHTML = '';
+            clientes.forEach(c => {
+                tbody.innerHTML += `<tr>
+                    <td class="p-3 font-bold">${c.nome}</td>
+                    <td class="p-3">${c.nif || '-'}</td>
+                    <td class="p-3">${c.tel || '-'}</td>
+                    <td class="p-3">${c.email || '-'}</td>
+                    <td class="p-3">${c.morada || '-'}</td>
+                    <td class="p-3 text-center">${c.id !== 1 ? `<button type="button" onclick="clientes=clientes.filter(x=>x.id!=${c.id});salvarDados();renderDropdownClientes();renderTabelaClientes();" class="text-red-500 font-bold">Eliminar</button>` : 'Padrão'}</td>
+                </tr>`;
+            });
+        }
+
+        function renderTabelaOperadores() {
+            const tbody = document.getElementById('lista-operadores-body');
+            if (!tbody) return;
+            tbody.innerHTML = '';
+            operadores.forEach(op => {
+                tbody.innerHTML += `<tr><td class="p-3 font-bold">${op.nome}</td><td class="p-3">${op.cargo}</td><td class="p-3 text-center"><button type="button" onclick="if(operadores.length>1){operadores=operadores.filter(x=>x.id!=${op.id});salvarDados();renderDropdownOperadores();renderTabelaOperadores();}else{alert('Mínimo 1 operador.');}" class="text-red-500 font-bold">Eliminar</button></td></tr>`;
+            });
+        }
+
+        /* ----- LÓGICA DO HISTÓRICO COM FILTROS DE DATA E IMPRESSÃO ----- */
+        function extrairDataISO(stringData) {
+            if (!stringData) return '';
+            const parteData = stringData.split(',')[0].trim();
+            const partes = parteData.split('/');
+            if (partes.length === 3) {
+                const dia = partes[0].padStart(2, '0');
+                const mes = partes[1].padStart(2, '0');
+                const ano = partes[2];
+                return `${ano}-${mes}-${dia}`;
+            }
+            return '';
+        }
+
+        function renderHistoricoVendas(vendasParaExibir = vendas) {
+            const tbody = document.getElementById('historico-vendas-body');
+            const elTotalAcumulado = document.getElementById('historico-total-acumulado');
+            if (!tbody) return;
+
+            tbody.innerHTML = '';
+            let somaTotal = 0;
+
+            if (vendasParaExibir.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-xs text-gray-400 font-semibold">Nenhum registo de venda encontrado para este período.</td></tr>`;
+                if (elTotalAcumulado) elTotalAcumulado.innerText = '0 CVE';
+                return;
+            }
+
+            vendasParaExibir.forEach((v) => {
+                const indexOriginal = vendas.indexOf(v);
+                somaTotal += v.total || 0;
+
+                tbody.innerHTML += `
+                    <tr>
+                        <td class="p-3 text-xs">${v.data}</td>
+                        <td class="p-3 font-bold text-xs">${v.tipoDoc}</td>
+                        <td class="p-3 font-mono text-xs">${v.numDoc}</td>
+                        <td class="p-3 text-xs">${v.cliente}</td>
+                        <td class="p-3 text-right font-bold text-emerald-600">${(v.total || 0).toLocaleString()} CVE</td>
+                        <td class="p-3 text-center no-print">
+                            <button onclick="reimprimirVenda(${indexOriginal})" class="text-xs bg-brandBlue text-white px-2 py-1 rounded hover:bg-blue-600 font-bold">Reimprimir</button>
+                        </td>
+                    </tr>`;
+            });
+
+            if (elTotalAcumulado) {
+                elTotalAcumulado.innerText = somaTotal.toLocaleString() + ' CVE';
+            }
+        }
+
+        function filtrarHistoricoVendas() {
+            const inicio = document.getElementById('startDate').value;
+            const fim = document.getElementById('endDate').value;
+
+            if (!inicio && !fim) {
+                renderHistoricoVendas(vendas);
+                return;
+            }
+
+            const filtrados = vendas.filter(v => {
+                const dataItemISO = extrairDataISO(v.data);
+                if (!dataItemISO) return true;
+                if (inicio && dataItemISO < inicio) return false;
+                if (fim && dataItemISO > fim) return false;
+                return true;
+            });
+
+            renderHistoricoVendas(filtrados);
+        }
+
+        function limparFiltroHistorico() {
+            document.getElementById('startDate').value = '';
+            document.getElementById('endDate').value = '';
+            renderHistoricoVendas(vendas);
+        }
+
+        function imprimirHistoricoFiltrado() {
+            document.body.classList.add('imprimindo-historico');
+            document.body.classList.remove('imprimindo-talao', 'imprimindo-etiquetas');
+            window.print();
+            document.body.classList.remove('imprimindo-historico');
+        }
+
+        function reimprimirVenda(index) {
+            const venda = vendas[index];
+            if (venda) {
+                mostrarFaturaModal(venda);
+            }
+        }
+
+        function renderRelatoriosFecho() {
+            const opSelect = document.getElementById('select-operador');
+            if (!opSelect) return;
+            const opAtual = opSelect.value;
+            
+            // Considera apenas vendas do operador que ainda não foram marcadas como fechadas
+            const vOp = vendas.filter(v => v.operador === opAtual && !v.fechado);
+
+            document.getElementById('fecho-op-nome').innerText = opAtual || '--';
+
+            const totalVendas = vOp.reduce((acc, v) => acc + v.total, 0);
+            document.getElementById('fecho-op-total').innerText = totalVendas.toLocaleString() + ' CVE';
+
+            const faturasAnuladas = vOp.filter(v => v.tipoDoc === 'Fatura de Crédito').length;
+            document.getElementById('fecho-op-anulados').innerText = faturasAnuladas;
+
+            const tiposContagem = {
+                'Talão de Venda': 0,
+                'Fatura Recibo': 0,
+                'Fatura Pro Forma': 0,
+                'Fatura de Crédito': 0
+            };
+
+            vOp.forEach(v => {
+                if (tiposContagem[v.tipoDoc] !== undefined) {
+                    tiposContagem[v.tipoDoc]++;
+                } else {
+                    tiposContagem[v.tipoDoc] = 1;
+                }
+            });
+
+            const tiposContainer = document.getElementById('fecho-tipos-doc');
+            if (tiposContainer) {
+                tiposContainer.innerHTML = '';
+                Object.keys(tiposContagem).forEach(tipo => {
+                    tiposContainer.innerHTML += `
+                        <div class="bg-white p-3 rounded-lg border shadow-sm flex flex-col justify-between">
+                            <span class="text-[10px] text-gray-500 font-bold uppercase">${tipo}</span>
+                            <span class="text-lg font-black text-brandBlue mt-1">${tiposContagem[tipo]} doc(s)</span>
+                        </div>
+                    `;
+                });
+            }
+        }
+
+        function fecharEImprimirCaixa() {
+            const opAtual = document.getElementById('select-operador').value;
+            if (!opAtual) return;
+
+            const vendasAbertas = vendas.filter(v => v.operador === opAtual && !v.fechado);
+            if (vendasAbertas.length === 0) {
+                alert('Não existem vendas em aberto para o operador atual.');
+                return;
+            }
+
+            // Executa a impressão da folha de fecho de caixa
+            window.print();
+
+            // Marca todas as vendas abertas deste operador como fechadas
+            vendas = vendas.map(v => {
+                if (v.operador === opAtual && !v.fechado) {
+                    return { ...v, fechado: true };
+                }
+                return v;
+            });
+
+            // Guarda as alterações e recarrega os totais zerados no ecrã
+            salvarDados();
+            renderRelatoriosFecho();
+            alert(`Caixa do operador ${opAtual} fechado com sucesso! A conta do dia foi zerada.`);
+        }
+
+        // EVENTOS DOM
+        document.addEventListener('DOMContentLoaded', () => {
+            renderDropdownOperadores();
+            renderDropdownClientes();
+            gerarNumeroDocumento();
+            verificarAlertasStock();
+            filtrarArtigosCatalogo();
+            renderTabelaProdutos();
+
+            const formPesquisa = document.getElementById('form-pesquisa');
+            if (formPesquisa) {
+                formPesquisa.addEventListener('submit', (e) => {
+                    e.preventDefault();
+                    const termo = document.getElementById('input-codigo').value.trim().toLowerCase();
+                    if(!termo) return;
+
+                    const produto = produtos.find(p => p.codigo.toLowerCase() === termo || p.nome.toLowerCase().includes(termo));
+                    if(produto) {
+                        adicionarAoCarrinho(produto);
+                        clearInput();
+                    } else {
+                        alert('Produto não encontrado!');
+                    }
+                });
+            }
+
+            const formCadProd = document.getElementById('form-cadastrar');
+            if (formCadProd) {
+                formCadProd.addEventListener('submit', (e) => {
+                    e.preventDefault();
+
+                    const idExistente = document.getElementById('cad-id').value;
+                    const dadosProduto = {
+                        codigo: document.getElementById('cad-codigo').value,
+                        nome: document.getElementById('cad-nome').value,
+                        precoCusto: parseFloat(document.getElementById('cad-preco-custo').value) || 0,
+                        preco: parseFloat(document.getElementById('cad-preco').value) || 0,
+                        stock: parseInt(document.getElementById('cad-stock').value) || 0,
+                        temIva: document.getElementById('cad-iva').value === 'true'
+                    };
+
+                    if (idExistente) {
+                        const index = produtos.findIndex(p => p.id == idExistente);
+                        if (index !== -1) {
+                            produtos[index] = { ...produtos[index], ...dadosProduto };
+                            alert('Produto atualizado com sucesso!');
+                        }
+                    } else {
+                        produtos.push({
+                            id: Date.now(),
+                            ...dadosProduto
+                        });
+                        alert('Produto registado com sucesso!');
+                    }
+
+                    salvarDados();
+                    limparFormularioProduto();
+                    renderTabelaProdutos();
+                });
+            }
+
+            const formCadCli = document.getElementById('form-cadastrar-cliente');
+            if (formCadCli) {
+                formCadCli.addEventListener('submit', (e) => {
+                    e.preventDefault();
+                    const novo = {
+                        id: Date.now(),
+                        nome: document.getElementById('cad-nome-cliente').value,
+                        nif: document.getElementById('cad-nif-cliente').value || '-',
+                        tel: document.getElementById('cad-tel-cliente').value || '-',
+                        email: document.getElementById('cad-email-cliente').value || '-',
+                        morada: document.getElementById('cad-morada-cliente').value || '-'
+                    };
+                    clientes.push(novo);
+                    salvarDados();
+                    renderDropdownClientes();
+                    alert('Cliente registado com sucesso!');
+                    formCadCli.reset();
+                    renderTabelaClientes();
+                });
+            }
+
+            const formCadOp = document.getElementById('form-cadastrar-operador');
+            if (formCadOp) {
+                formCadOp.addEventListener('submit', (e) => {
+                    e.preventDefault();
+                    const novo = {
+                        id: Date.now(),
+                        nome: document.getElementById('cad-nome-operador').value,
+                        cargo: document.getElementById('cad-cargo-operador').value || 'Operador'
+                    };
+                    operadores.push(novo);
+                    salvarDados();
+                    renderDropdownOperadores();
+                    alert('Operador registado com sucesso!');
+                    formCadOp.reset();
+                    renderTabelaOperadores();
+                });
+            }
+
+            const inputPago = document.getElementById('input-pago');
+            if (inputPago) inputPago.addEventListener('input', calcularTroco);
+
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+        });
+    </script>
+</body>
+</html>
